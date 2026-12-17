@@ -2,11 +2,11 @@
   {
     "repo": "Alecs1710/ha-tempo",
     "domain": "tempo",
-    "tag": "v1.0.0"
+    "tag": "v2.0.0"
   },
   {
     "repo": "Alecs1710/ha-maestro",
     "domain": "maestro",
-    "tag": "v1.0.0"
+    "tag": "v2.0.0"
   }
 ]
