@@ -21,7 +21,7 @@ and sync it to a sibling integration with the domain `example`.
 
 ```sh
 git fetch --tags
-git switch --detach v1.0.0
+git switch --detach v2.0.0
 python tools/sync.py ../example example
 ```
 
@@ -34,14 +34,14 @@ entry point with the same version as the tag, omitting the leading v.
 import {
   el, loadHaElements, toast, fab, RIGO_STYLE, defineOnce,
   createDialogs, createRouter, copyText, saveFile
-} from "./rigo/js/index.js?v=1.0.0";
+} from "./rigo/js/index.js?v=2.0.0";
 ```
 
 `index.js` re-exports all browser modules. Each internal import carries the
 version too, so different integrations can load different releases on one page.
 
 ```sh
-python tools/verify.py ../example example --tag v1.0.0
+python tools/verify.py ../example example --tag v2.0.0
 git switch main
 ```
 
@@ -104,16 +104,22 @@ dialogs.open("Details", el("button", { text: "Done", onclick: () => dialogs.clos
 ### router.js
 
 Read the latest route supplied by Home Assistant. Capture tab clicks once.
-Back returns to the previous panel page or uses the supplied parent for a deep link.
+`parent` says which page is one level out, or `null` for a top page. Back (the
+browser's, the phone's and `router.back()`) goes there: from an item to its list, and
+from a top page to wherever the user was before the panel. Pages of the same level
+replace each other, so Back never walks through the tabs or items visited before.
+Call `connect()` when the panel connects and `disconnect()` when it leaves.
 
 ```js
 const router = createRouter({
   route: () => panel.route, root, defaultPrefix: "/example",
+  parent: (path) => (path.startsWith("/items/") ? "/items" : null),
   tabs: ["items", "settings"], dialogs, key: "example"
 });
 router.captureTabs();
+router.connect();
 router.navigate("/items/1");
-router.back("/items");
+router.back();
 ```
 
 ### files.js

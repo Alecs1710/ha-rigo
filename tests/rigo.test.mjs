@@ -56,10 +56,12 @@ function panel(b, tabs = ["one", "two"]) {
   const root = new Node("shadow");
   let route = { prefix: "/panel", path: "/one" };
   const dialogs = b.sb.rigo.createDialogs({ root, closeIcon: "M0", key: "p" });
-  const router = b.sb.rigo.createRouter({ route: () => route, root, defaultPrefix: "/panel", tabs, dialogs, key: "p" });
+  const router = b.sb.rigo.createRouter({ route: () => route, root, defaultPrefix: "/panel", tabs, dialogs, key: "p",
+    parent: (path) => (path.startsWith("/one/item/") ? "/one" : path.startsWith("/two/item/") ? "/two" : path.startsWith("/deep/") ? "/two/item/y" : null) });
   b.sb.addEventListener("location-changed", () => { route = { prefix: "/panel", path: b.sb.location.pathname.slice(6) }; });
   b.sb.addEventListener("popstate", () => { route = { prefix: "/panel", path: b.sb.location.pathname.slice(6) }; });
   dialogs.connect();
+  router.connect();
   router.captureTabs();
   return { root, dialogs, router, route: () => route };
 }
@@ -70,13 +72,12 @@ test("navigate pushes a page that Back returns from, and back() replaces a deep 
   router.navigate("/one/item/x");
   assert.deepEqual(b.stack(), ["/panel/one", "/panel/one/item/x"]);
   assert.equal(route().path, "/one/item/x");
-  assert.ok(router.ownsPage());
-  router.back("/one");
+  router.back();
   assert.equal(b.sb.location.pathname, "/panel/one");
   // A deep link (not pushed by the panel) is replaced by its parent instead of leaving the panel.
   b.sb.history.replaceState({}, "", "/panel/two/item/y");
   b.sb.dispatchEvent({ type: "popstate" });
-  router.back("/two");
+  router.back();
   assert.equal(b.sb.location.pathname, "/panel/two");
   assert.equal(b.at(), 0);
 });
@@ -105,11 +106,73 @@ test("a dialog adds an entry; Back, Escape and close remove it; moving on reuses
   assert.equal(b.at(), before + 1); // the dialog's entry became the page
   assert.equal(b.stack().length, before + 2);
   assert.equal(b.sb.history.state.pDialog, undefined);
-  b.sb.history.back();
-  assert.equal(b.sb.location.pathname, "/panel/one");
 });
 
-test("tab clicks become new pages; modified clicks and other links are left alone", () => {
+// What Home Assistant showed before the panel was opened.
+const opened = (path = "/panel/one") => {
+  const b = browser("/lovelace");
+  b.sb.history.pushState({}, "", path);
+  return { b, ...panel(b), at: () => b.sb.location.pathname, back: () => b.sb.history.back() };
+};
+
+test("Back goes one level out: item, list, out of the panel, whatever was visited on the way", () => {
+  const { router, at, back, route } = opened();
+  for (const p of ["/two", "/one", "/one/item/a", "/one/item/b", "/one/item/c"]) router.navigate(p);
+  assert.equal(at(), "/panel/one/item/c");
+  back();
+  assert.equal(at(), "/panel/one");
+  assert.equal(route().path, "/one");
+  back();
+  assert.equal(at(), "/lovelace");
+});
+
+test("an item opened from another tab goes back to its own list", () => {
+  const { router, at, back } = opened();
+  router.navigate("/two/item/y");
+  back();
+  assert.equal(at(), "/panel/two");
+  router.navigate("/deep/z"); // two levels down at once
+  back();
+  assert.equal(at(), "/panel/two/item/y");
+  router.navigate("/one/item/a"); // same level, other list
+  back();
+  assert.equal(at(), "/panel/one");
+  back();
+  assert.equal(at(), "/lovelace");
+});
+
+test("pages opened from a dialog, or left for a page further out, do not come back", () => {
+  const { router, dialogs, at, back } = opened();
+  router.navigate("/one/item/a");
+  dialogs.open("Other");
+  router.navigate("/two/item/b");
+  back();
+  assert.equal(at(), "/panel/two");
+  router.navigate("/two/item/b");
+  router.navigate("/one");
+  back();
+  assert.equal(at(), "/lovelace");
+});
+
+test("Forward and closing a dialog stay where they are; a deep link goes to its list first", () => {
+  const { router, dialogs, at, back, b } = opened("/panel/two/item/y");
+  dialogs.open("Hello");
+  dialogs.close();
+  assert.equal(at(), "/panel/two/item/y");
+  dialogs.open("Other");
+  router.navigate("/one/item/a");
+  back();
+  assert.equal(at(), "/panel/one");
+  b.sb.history.forward();
+  assert.equal(at(), "/panel/one/item/a");
+  router.back();
+  assert.equal(at(), "/panel/one");
+  router.disconnect();
+  b.sb.history.forward();
+  assert.equal(at(), "/panel/one/item/a");
+});
+
+test("tab clicks switch pages in place; modified clicks and other links are left alone", () => {
   const b = browser("/panel/one");
   const { root } = panel(b);
   const click = (href, extra = {}) => {
@@ -119,12 +182,12 @@ test("tab clicks become new pages; modified clicks and other links are left alon
     return e;
   };
   assert.ok(click("/panel/two").defaultPrevented);
-  assert.deepEqual(b.stack(), ["/panel/one", "/panel/two"]);
+  assert.deepEqual(b.stack(), ["/panel/two"]);
   assert.equal(click("/panel/two", { ctrlKey: true }).defaultPrevented, false);
   assert.equal(click("/config").defaultPrevented, false);
   assert.equal(click("/panel/three").defaultPrevented, false); // not a tab
   click("/panel/two"); // the tab it is on: nothing new
-  assert.equal(b.stack().length, 2);
+  assert.equal(b.stack().length, 1);
 });
 
 test("defineOnce defines, and reloads an open page once when a newer version arrives", () => {
