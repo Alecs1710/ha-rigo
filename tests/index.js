@@ -1,0 +1,1 @@
+require("./rigo.test.mjs");

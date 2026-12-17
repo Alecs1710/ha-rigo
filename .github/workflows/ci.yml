@@ -1,0 +1,36 @@
+name: CI
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test tests/
+      - run: python -m unittest discover -s tests
+      - name: Check pinned consumers
+        run: |
+          python - <<'PY'
+          import json, pathlib, subprocess, sys, tempfile
+
+          for consumer in json.loads(pathlib.Path("consumers.json").read_text()):
+              with tempfile.TemporaryDirectory() as folder:
+                  url = f"https://github.com/{consumer['repo']}.git"
+                  subprocess.run(["git", "clone", "--depth", "1", url, folder], check=True)
+                  subprocess.run([sys.executable, "tools/verify.py", folder,
+                                  consumer["domain"], "--tag", consumer["tag"]], check=True)
+          PY
